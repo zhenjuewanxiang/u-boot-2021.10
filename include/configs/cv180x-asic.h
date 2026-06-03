@@ -212,7 +212,7 @@
 		#endif /* CONFIG_SKIP_RAMDISK */
 	#else
 		#ifdef DOUBLESDK
-			#define ROOTARGS "rootfstype=squashfs rootwait ro root=" ROOTFS_BAK_DEV
+			#define ROOTARGS "rootfstype=squashfs rootwait ro root=" ROOTFS_DEV " cvi_ota_slot=A"
 		#else
 			#define ROOTARGS "rootfstype=squashfs rootwait ro root=" ROOTFS_DEV
 		#endif
@@ -244,6 +244,41 @@
 		#define MTDIDS_DEFAULT ""
 	#endif
 
+	#ifdef DOUBLESDK
+		#define OTA_ENV_SETTINGS \
+			"ota_active=A\0" \
+			"ota_pending=none\0" \
+			"ota_try=0\0" \
+			"ota_boot_a=setenv ota_slot A; " \
+				"setenv root rootfstype=squashfs rootwait ro root=" ROOTFS_DEV " cvi_ota_slot=A; " \
+				"setenv ota_boot_offset ${BOOT_PART_OFFSET}; " \
+				"setenv ota_boot_size ${BOOT_PART_SIZE}\0" \
+			"ota_boot_b=setenv ota_slot B; " \
+				"setenv root rootfstype=squashfs rootwait ro root=" ROOTFS_BAK_DEV " cvi_ota_slot=B; " \
+				"setenv ota_boot_offset ${BOOT_BAK_PART_OFFSET}; " \
+				"setenv ota_boot_size ${BOOT_BAK_PART_SIZE}\0" \
+			"ota_select=" \
+				"if test x${ota_pending} = xB; then " \
+					"if test ${ota_try} -gt 0; then " \
+						"setexpr ota_try ${ota_try} - 1; saveenv; run ota_boot_b; " \
+					"else " \
+						"setenv ota_pending none; setenv ota_try 0; setenv ota_active A; saveenv; run ota_boot_a; " \
+					"fi; " \
+				"elif test x${ota_pending} = xA; then " \
+					"if test ${ota_try} -gt 0; then " \
+						"setexpr ota_try ${ota_try} - 1; saveenv; run ota_boot_a; " \
+					"else " \
+						"setenv ota_pending none; setenv ota_try 0; setenv ota_active B; saveenv; run ota_boot_b; " \
+					"fi; " \
+				"elif test x${ota_active} = xB; then " \
+					"run ota_boot_b; " \
+				"else " \
+					"run ota_boot_a; " \
+				"fi\0"
+	#else
+		#define OTA_ENV_SETTINGS
+	#endif
+
 	#define CONFIG_EXTRA_ENV_SETTINGS	\
 		"netdev=eth0\0"		\
 		"consoledev=" CONSOLEDEV  \
@@ -254,6 +289,7 @@
 		"mtdids=" MTDIDS_DEFAULT "\0" \
 		"root=" ROOTARGS "\0" \
 		"sdboot=" SD_BOOTM_COMMAND "\0" \
+		OTA_ENV_SETTINGS \
 		OTHERBOOTARGS \
 		PARTS_OFFSET
 
@@ -319,8 +355,9 @@
 	#elif defined(CONFIG_SPI_FLASH)
 		#ifdef DOUBLESDK
 			#define CONFIG_NORBOOTCOMMAND \
+				"run ota_select;" \
 				SET_BOOTARGS \
-				"sf probe;sf read ${uImage_addr} ${BOOT_BAK_PART_OFFSET} ${BOOT_BAK_PART_SIZE};"\
+				"sf probe;sf read ${uImage_addr} ${ota_boot_offset} ${ota_boot_size};"\
 				UBOOT_VBOOT_BOOTM_COMMAND
 		#else
 			#define CONFIG_NORBOOTCOMMAND \
@@ -331,9 +368,10 @@
 	#elif defined(CONFIG_EMMC_SUPPORT)
 		#ifdef DOUBLESDK
 			#define CONFIG_EMMCBOOTCOMMAND \
+					"run ota_select;" \
 					SET_BOOTARGS \
 					"mmc dev 0 ;"		\
-					"mmc read ${uImage_addr} ${BOOT_BAK_PART_OFFSET} ${BOOT_BAK_PART_SIZE} ;" \
+					"mmc read ${uImage_addr} ${ota_boot_offset} ${ota_boot_size} ;" \
 					UBOOT_VBOOT_BOOTM_COMMAND
 		#else
 			#define CONFIG_EMMCBOOTCOMMAND \
